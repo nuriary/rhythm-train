@@ -25,12 +25,16 @@
   header p{font-weight:300;font-size:13px;color:var(--dim)}
 
   #stage{position:absolute;inset:0}
-  #line{position:absolute;top:11%;left:50%;transform:translateX(-50%);width:min(1100px,92vw);text-align:center;font-weight:800;
+  #top{position:absolute;top:9%;left:50%;transform:translateX(-50%);width:min(1100px,92vw);text-align:center}
+  #line{text-align:center;font-weight:800;
         font-size:clamp(22px,3.2vw,42px);line-height:1.35}
   #line .lw{display:inline-block;margin:0 .16em;opacity:0;transform:translateY(-40px);transition:transform .45s cubic-bezier(.2,1.5,.4,1),opacity .3s}
   #line .lw.in{opacity:1;transform:none}
   #line .lw.f{font-weight:300}
   #line .lw.gone{opacity:0 !important;transition:opacity .15s}
+  #line .lw.sp{color:var(--paper);transform:translateY(-4px)}
+  #ko{margin-top:10px;font-size:clamp(15px,1.6vw,20px);font-weight:500;color:var(--ink);opacity:0;transition:opacity .4s;min-height:1.4em}
+  #ko.on{opacity:.8}
   #trains{position:absolute;left:0;right:0;top:22%;bottom:290px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:52px}
   .row{position:relative;display:flex;gap:18px;align-items:flex-end;height:var(--carH);margin-bottom:14px}
   .row::after{content:"";position:absolute;left:-8vw;right:-8vw;bottom:-14px;height:3px;background:var(--ink)}
@@ -61,7 +65,7 @@
   #judge.flash{box-shadow:0 0 0 14px rgba(255,246,236,.9)}
   #lane{position:absolute;left:0;top:42%;display:none;gap:18px;align-items:flex-end;height:var(--carH);will-change:transform}
   #laneRail{position:absolute;left:0;right:0;top:calc(42% + var(--carH) + 14px);height:3px;background:var(--ink);display:none}
-  #hud{position:absolute;top:24%;left:0;right:0;text-align:center;display:none;z-index:4}
+  #hud{position:absolute;top:27%;left:0;right:0;text-align:center;display:none;z-index:4}
   #hud .big{font-weight:800;font-size:clamp(28px,5vw,60px)}
   #hud .sub{font-weight:500;font-size:15px;margin-top:6px}
   .judgeTxt{position:fixed;z-index:8;font-weight:800;font-size:28px;pointer-events:none;transform:translate(-50%,0);transition:transform .5s,opacity .5s}
@@ -124,7 +128,7 @@
     form button{flex:1;height:48px}
     .engine i{width:14px;height:18px;top:-18px}
     #trains{gap:40px;top:26%}
-    #line{top:12%}
+    #top{top:10%}
   }
 </style>
 </head>
@@ -135,7 +139,7 @@
 </header>
 
 <div id="stage">
-  <div id="line"></div>
+  <div id="top"><div id="line"></div><div id="ko"></div></div>
   <div id="trains"></div>
   <div id="hud"><div class="big" id="hudBig"></div><div class="sub" id="hudSub"></div></div>
   <div id="lane"></div><div id="laneRail"></div><div id="judge"></div>
@@ -149,7 +153,7 @@
   <input id="q" autocomplete="off" spellcheck="false" placeholder="영어 문장을 입력하세요" value="I want to know the number of people in the room.">
   <button type="submit">출발</button>
   <button type="button" class="ghost" id="mode" title="철자와 실제 소리 바꾸기">소리</button>
-  <button type="button" class="ghost" id="say" title="소리 내 읽기">▶</button>
+  <button type="button" class="ghost" id="say" title="원어민 음성 다시 듣기">🔊</button>
 </form>
 <div id="samples"></div>
 </div>
@@ -307,6 +311,8 @@ function build(sentence){
   const g = ++GEN, later = (fn,ms)=>setTimeout(()=>{ if (g===GEN) fn(); }, ms);
   cars = toCars(sentence);
   cars.forEach((c,i)=>{ c.sound = reduceCar(c.words, cars[i+1]?.words[0]?.t); });
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  translate(sentence);
   // sentence stays on top as a reference
   const line = document.getElementById("line");
   line.innerHTML = cars.map(c=>c.words.map(w=>`<span class="lw in ${w.f?"f":""}">${w.t}</span>`).join(" ")).join(" ");
@@ -361,7 +367,7 @@ function startGame(later){
     lane.style.transform = `translateX(${game.x0 - game.v*t}px)`;
     const c = Math.floor(t/BEAT);
     if (c < LEAD && c !== game.lastCount){ game.lastCount = c; tick(); document.getElementById("hudBig").textContent = ["3","2","1","GO!"][c]; }
-    if (c >= LEAD && game.lastCount < LEAD){ game.lastCount = LEAD; document.getElementById("hudBig").textContent = ""; }
+    if (c >= LEAD && game.lastCount < LEAD){ game.lastCount = LEAD; document.getElementById("hudBig").textContent = ""; speak(q.value, ELS.length*BEAT); }
     for (const n of game.notes) if (!n.done && t > n.t + WIN_MAX){ n.done = true; game.m++; game.combo = 0; showJudge("놓침", game.jx, game.jy, "#6b2b10"); updHud(); }
     if (game.notes.every(n=>n.done) && t > game.notes[game.notes.length-1].t + BEAT*2) return endGame();
     game.raf = requestAnimationFrame(loop);
@@ -395,21 +401,60 @@ function stopGame(){
   document.getElementById("hud").style.display="none"; document.getElementById("judge").style.display="none";
 }
 function playBeat(){}   // kept for the ▶ button hook
-document.getElementById("again").onclick = ()=>build(q.value);
+document.getElementById("again").onclick = ()=>{ unlockSpeech(); build(q.value); };
 document.getElementById("close").onclick = ()=>{ document.getElementById("result").style.display="none"; };
+// ---------- 6. native voice + Korean translation ----------
+let VOICE = null;
+function pickVoice(){
+  const vs = (speechSynthesis.getVoices()||[]).filter(v=>/^en[-_](US|GB)/i.test(v.lang));
+  const rank = v => (/premium|enhanced|neural|natural/i.test(v.name)?100:0) + (/samantha|ava|allison|zoe|evan|nathan|jenny|aria|google us english|daniel|serena/i.test(v.name)?50:0) + (/en[-_]US/i.test(v.lang)?10:0) - (/compact|novelty|bells|bad news|boing|bubbles|cellos|zarvox|whisper|trinoids|albert|organ|jester|superstar/i.test(v.name)?200:0);
+  VOICE = vs.sort((a,b)=>rank(b)-rank(a))[0] || null;
+}
+if ("speechSynthesis" in window){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function unlockSpeech(){ try{ const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }catch(e){} }
+function speak(text, targetMs){
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = "en-US"; if (VOICE) u.voice = VOICE;
+  // stretch the reading roughly over the train so the voice rides the beats
+  const words = text.trim().split(/\s+/).length;
+  u.rate = targetMs ? Math.max(.7, Math.min(1.15, (words*360)/targetMs)) : .95;
+  const spans = [...document.querySelectorAll("#line .lw")];
+  u.onboundary = e => { if (e.name && e.name!=="word") return;
+    const k = text.slice(0, e.charIndex).trim().split(/\s+/).filter(Boolean).length;
+    spans.forEach((s,i)=>s.classList.toggle("sp", i===k)); };
+  u.onend = () => spans.forEach(s=>s.classList.remove("sp"));
+  speechSynthesis.speak(u);
+}
+const KO = {"I want to know the number of people in the room.":"방에 사람이 몇 명 있는지 알고 싶어요.",
+  "I have been waiting for you.":"너를 계속 기다리고 있었어.","What do you want to do?":"뭐 하고 싶어?",
+  "I am going to tell him.":"그 사람한테 말할 거야.","Cats chase mice.":"고양이는 쥐를 쫓는다.",
+  "The cats have been chasing the mice.":"고양이들이 계속 쥐를 쫓고 있다.",
+  "What do you want to do after the class?":"수업 끝나고 뭐 하고 싶어?","She bought a lot of books at the store.":"그녀는 가게에서 책을 많이 샀다."};
+async function translate(text){
+  const ko = document.getElementById("ko"); ko.classList.remove("on"); ko.textContent = "";
+  const key = text.trim(); let t = KO[key] || localStorage.getItem("ko:"+key);
+  if (!t){
+    try{
+      const ctl = new AbortController(); setTimeout(()=>ctl.abort(), 5000);
+      const r = await fetch("https://api.mymemory.translated.net/get?langpair=en|ko&q="+encodeURIComponent(key), {signal:ctl.signal});
+      const j = await r.json(); t = j?.responseData?.translatedText;
+      if (t && !/MYMEMORY WARNING|QUERY LENGTH/i.test(t)) localStorage.setItem("ko:"+key, t); else t = null;
+    }catch(e){ t = null; }
+  }
+  if (t && key === q.value.trim()){ ko.textContent = t; ko.classList.add("on"); }
+}
+
 addEventListener("keydown", e=>{ if (document.activeElement===q) return;
   if (e.code==="Space"||e.code==="KeyJ"||e.code==="KeyF"){ e.preventDefault(); if (game) hit(); } });
 document.getElementById("stage").addEventListener("pointerdown", ()=>{ if (game) hit(); });
 
-document.getElementById("f").addEventListener("submit", e=>{ e.preventDefault(); if(q.value.trim()) build(q.value); });
+document.getElementById("f").addEventListener("submit", e=>{ e.preventDefault(); unlockSpeech(); if(q.value.trim()) build(q.value); });
 document.getElementById("mode").addEventListener("click", ()=>setMode(MODE==="sound"?"spell":"sound"));
-document.getElementById("say").addEventListener("click", ()=>{
-  if (!("speechSynthesis" in window)) return;
-  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(q.value); u.lang="en-US"; u.rate=.9; u.onstart=()=>playBeat(); speechSynthesis.speak(u);
-});
+document.getElementById("say").addEventListener("click", ()=>speak(q.value));
 const SAMPLES = ["I want to know the number of people in the room.","I have been waiting for you.","What do you want to do?","I am going to tell him.","Cats chase mice.","The cats have been chasing the mice.","What do you want to do after the class?","She bought a lot of books at the store."];
 document.getElementById("samples").innerHTML = SAMPLES.map(s=>`<span>${s}</span>`).join("");
-document.querySelectorAll("#samples span").forEach(s=>s.onclick=()=>{ q.value=s.textContent; build(s.textContent); });
+document.querySelectorAll("#samples span").forEach(s=>s.onclick=()=>{ unlockSpeech(); q.value=s.textContent; build(s.textContent); });
 addEventListener("resize", ()=>{ if(!game && q.value.trim() && document.getElementById("result").style.display!=="flex") build(q.value); });
 document.fonts.ready.then(()=>build(q.value));
 </script>
