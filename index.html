@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rhythm Train</title>
+<meta name="theme-color" content="#ff6a1a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="description" content="영어 문장을 넣으면 기차 칸에 나뉘어 담기고, 박자에 맞춰 강세를 치는 리듬 게임. 영어 리듬은 강세가 아니라 칸으로 나뉩니다.">
+<meta property="og:title" content="Rhythm Train 리듬트레인">
+<meta property="og:description" content="영어 문장을 기차 칸에 싣고 박자에 맞춰 강세를 쳐 보세요.">
+<meta property="og:image" content="icon-1024.png">
+<link rel="stylesheet" href="fonts.css">
+<style>
+  :root{
+    --bg:#ff6a1a; --ink:#1d1a17; --paper:#fff6ec; --car:#fff6ec; --dim:rgba(29,26,23,.45);
+    --carW:min(24vw,280px); --carH:min(13vw,140px);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--bg);color:var(--ink);font-family:"Inter Tight",system-ui,sans-serif;overflow:hidden}
+  header{position:fixed;top:0;left:0;right:0;padding:28px 36px;display:flex;justify-content:space-between;align-items:baseline;z-index:5}
+  header h1{font-weight:800;font-size:18px;letter-spacing:.02em}
+  header p{font-weight:300;font-size:13px;color:var(--dim)}
+
+  #stage{position:absolute;inset:0}
+  #line{position:absolute;top:11%;left:50%;transform:translateX(-50%);width:min(1100px,92vw);text-align:center;font-weight:800;
+        font-size:clamp(22px,3.2vw,42px);line-height:1.35}
+  #line .lw{display:inline-block;margin:0 .16em;opacity:0;transform:translateY(-40px);transition:transform .45s cubic-bezier(.2,1.5,.4,1),opacity .3s}
+  #line .lw.in{opacity:1;transform:none}
+  #line .lw.f{font-weight:300}
+  #line .lw.gone{opacity:0 !important;transition:opacity .15s}
+  #trains{position:absolute;left:0;right:0;top:22%;bottom:290px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:52px}
+  .row{position:relative;display:flex;gap:18px;align-items:flex-end;height:var(--carH);margin-bottom:14px}
+  .row::after{content:"";position:absolute;left:-8vw;right:-8vw;bottom:-14px;height:3px;background:var(--ink)}
+  .car{position:relative;flex:none;width:var(--carW);height:100%;background:var(--car);border:3px solid var(--ink);border-radius:14px;
+       display:flex;align-items:center;justify-content:center;transition:transform .25s}
+  .car::before,.car::after{content:"";position:absolute;bottom:-17px;width:22px;height:22px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px var(--bg)}
+  .car::before{left:22%}.car::after{right:22%}
+  .car .n{position:absolute;top:8px;left:12px;font-size:11px;font-weight:500;color:var(--dim)}
+  .car.hit{transform:translateY(-12px)}
+  .car.empty{opacity:.55;border-style:dashed}
+  .don{position:absolute;top:9%;left:50%;width:calc(var(--carH)*.27);height:calc(var(--carH)*.27);transform:translateX(-50%);border-radius:50%;
+       background:#e8382a;border:3px solid var(--ink);box-shadow:inset 0 0 0 calc(var(--carH)*.03) #fff6ec;transition:transform .15s}
+  .sn{position:absolute;top:calc(9% + var(--carH)*.075);width:calc(var(--carH)*.12);height:calc(var(--carH)*.12);transform:translateX(-50%);
+      border-radius:50%;background:#3fa0dc;border:2px solid var(--ink)}
+  .car.empty .don{display:none}
+  .car.lv-nuc .don{width:calc(var(--carH)*.34);height:calc(var(--carH)*.34);top:5%}
+  .car.lv-mid .don{width:calc(var(--carH)*.19);height:calc(var(--carH)*.19);top:13%}
+  .lk{display:inline-block;color:#e8382a;overflow:hidden;vertical-align:bottom;transition:max-width .4s,opacity .4s,transform .4s cubic-bezier(.3,1.5,.5,1)}
+  .lk.out{max-width:1em}
+  .car.linked .lk.out{max-width:0;opacity:0;transform:translate(.6em,-.4em)}
+  .lk.in{max-width:0;opacity:0;transform:translate(-.6em,-.4em);border-bottom:3px solid #e8382a;border-radius:0 0 8px 8px}
+  .car.linked .lk.in{max-width:1em;opacity:1;transform:none}
+  .slot{margin-top:calc(var(--carH)*.26)}
+  .car.hitok .don{transform:translateX(-50%) scale(1.35)}
+  #judge{position:absolute;display:none;width:calc(var(--carH)*.42);height:calc(var(--carH)*.42);border-radius:50%;border:4px solid var(--ink);
+         transform:translate(-50%,-50%);z-index:3;box-shadow:0 0 0 6px rgba(255,246,236,.6)}
+  #judge::after{content:"";position:absolute;inset:18%;border-radius:50%;border:2px dashed var(--ink);opacity:.5}
+  #judge.flash{box-shadow:0 0 0 14px rgba(255,246,236,.9)}
+  #lane{position:absolute;left:0;top:42%;display:none;gap:18px;align-items:flex-end;height:var(--carH);will-change:transform}
+  #laneRail{position:absolute;left:0;right:0;top:calc(42% + var(--carH) + 14px);height:3px;background:var(--ink);display:none}
+  #hud{position:absolute;top:24%;left:0;right:0;text-align:center;display:none;z-index:4}
+  #hud .big{font-weight:800;font-size:clamp(28px,5vw,60px)}
+  #hud .sub{font-weight:500;font-size:15px;margin-top:6px}
+  .judgeTxt{position:fixed;z-index:8;font-weight:800;font-size:28px;pointer-events:none;transform:translate(-50%,0);transition:transform .5s,opacity .5s}
+  #result{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:9;background:rgba(255,106,26,.9)}
+  #result .card{background:var(--paper);border:3px solid var(--ink);border-radius:20px;padding:34px 44px;text-align:center;min-width:300px}
+  #result h2{font-size:48px;font-weight:800}#result p{margin:8px 0 22px;font-size:15px}
+  #result button{height:48px;margin:0 4px}
+  #play{height:54px;padding:0 28px;font-size:18px;display:none;animation:breathe 1.4s ease-in-out infinite}
+  @keyframes breathe{50%{transform:scale(1.06)}}
+  #tap{display:none}
+  .car.land{animation:land .35s cubic-bezier(.3,1.6,.5,1)}
+  @keyframes land{0%{transform:translateY(0)}40%{transform:translateY(7px) scaleY(.96)}100%{transform:none}}
+  .car.hit .w.c{color:var(--bg)}
+  .slot{display:flex;align-items:baseline;justify-content:center;white-space:nowrap;padding:0 14px;width:100%;overflow:hidden}
+  .w{display:inline-block;transform-origin:center bottom;transition:transform .7s cubic-bezier(.2,1.4,.4,1),letter-spacing .7s cubic-bezier(.2,1.4,.4,1),opacity .4s}
+  .w.c{font-weight:800}
+  .w.f{font-weight:300;color:var(--dim)}
+  .w .in{display:inline-block}
+  .w .sfx{font-weight:300;opacity:.55;font-size:.78em}
+  .w .sfx.gh{opacity:.35;text-decoration:underline dotted 2px;text-underline-offset:6px}
+  .w.ghost .in{opacity:.5;text-decoration:underline dotted 2px;text-underline-offset:6px}
+  .w.pop .in{animation:pop .55s cubic-bezier(.3,1.6,.5,1)}
+  @keyframes pop{0%{transform:scale(1)}35%{transform:scale(1.7) rotate(-6deg);color:var(--bg)}70%{transform:scale(.88)}100%{transform:scale(1)}}
+  .spark{position:fixed;z-index:7;width:11px;height:11px;border-radius:50%;background:var(--bg);pointer-events:none;
+         transition:transform .5s cubic-bezier(.2,.8,.3,1),opacity .5s ease-in}
+  .spark.o{background:var(--ink)}
+  .boom{position:fixed;z-index:7;font-weight:800;font-size:15px;pointer-events:none;color:var(--ink);transition:transform .6s,opacity .6s}
+  .engine{flex:none;width:calc(var(--carW)*.55);height:100%;background:var(--ink);border-radius:14px 40px 14px 14px;position:relative}
+  .engine::before,.engine::after{content:"";position:absolute;bottom:-17px;width:22px;height:22px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px var(--bg)}
+  .engine::before{left:18%}.engine::after{right:18%}
+  .engine i{position:absolute;top:-26px;left:22%;width:22px;height:26px;background:var(--ink);border-radius:4px 4px 0 0}
+
+  /* falling blocks */
+  .fly{position:fixed;z-index:4;font-weight:800;pointer-events:none;background:var(--ink);color:var(--paper);padding:2px 10px;border-radius:8px;white-space:nowrap;
+       transition:left .62s cubic-bezier(.3,0,.3,1),top .62s cubic-bezier(.55,0,.9,.6),transform .62s,opacity .2s .55s}
+  .fly.f{background:transparent;color:var(--ink);border:2px solid var(--ink);font-weight:300}
+
+  #panel{position:fixed;left:50%;bottom:max(5%,24px);transform:translateX(-50%);width:min(760px,92vw);display:flex;flex-direction:column;align-items:center;gap:14px;z-index:6}
+  form{width:100%;display:flex;gap:10px}
+  input{flex:1;font:inherit;font-size:20px;font-weight:500;padding:16px 20px;border:3px solid var(--ink);border-radius:14px;background:var(--paper);color:var(--ink);outline:none}
+  input::placeholder{color:var(--dim)}
+  button{white-space:nowrap;font:inherit;font-weight:800;font-size:16px;padding:0 22px;border:3px solid var(--ink);border-radius:14px;background:var(--ink);color:var(--paper);cursor:pointer}
+  button.ghost{background:transparent;color:var(--ink)}
+  #legend{font-size:13px;display:flex;gap:22px;flex-wrap:wrap;justify-content:center}
+  #legend b{font-weight:800}#legend em{font-style:normal;font-weight:300;color:var(--dim)}
+  #samples{display:flex;gap:8px;width:100%;overflow-x:auto;scrollbar-width:none;justify-content:safe center}
+  #samples::-webkit-scrollbar{display:none}
+  #samples span{flex:none;white-space:nowrap;font-size:12px;padding:4px 10px;border:1.5px solid var(--ink);border-radius:20px;cursor:pointer;opacity:.7}
+  #samples span:hover{opacity:1;background:var(--paper)}
+  @media (max-width:640px){
+    header{padding:18px}
+    input{font-size:16px}
+    #legend{gap:4px 12px;font-size:12px}
+    #samples{justify-content:flex-start}
+    button{padding:0 14px}
+    :root{--carW:46vw;--carH:34vw}
+    .row{gap:7px}
+    form{flex-wrap:wrap}
+    input{flex-basis:100%}
+    form button{flex:1;height:48px}
+    .engine i{width:14px;height:18px;top:-18px}
+    #trains{gap:40px;top:26%}
+    #line{top:12%}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>RHYTHM TRAIN</h1>
+  <p>영어 리듬은 강세가 아니라 칸으로 나뉜다&nbsp;&nbsp;<a href="privacy.html" style="color:inherit">개인정보</a></p>
+</header>
+
+<div id="stage">
+  <div id="line"></div>
+  <div id="trains"></div>
+  <div id="hud"><div class="big" id="hudBig"></div><div class="sub" id="hudSub"></div></div>
+  <div id="lane"></div><div id="laneRail"></div><div id="judge"></div>
+</div>
+<div id="result"><div class="card"><h2 id="resScore"></h2><p id="resText"></p>
+  <button id="again">다시 하기</button><button class="ghost" id="close">닫기</button></div></div>
+
+<div id="panel">
+<div id="legend"><span><b style="font-size:17px">ROOM</b> 문장 강세</span><span><b style="font-size:12px">know</b> 약한 박자</span><span><em>the of</em> 기능어</span><span><b style="color:#e8382a">r</b>ə 넘어가는 소리</span><span><em style="text-decoration:underline dotted">'ve</em> 거의 안 들림</span></div>
+<form id="f">
+  <input id="q" autocomplete="off" spellcheck="false" placeholder="영어 문장을 입력하세요" value="I want to know the number of people in the room.">
+  <button type="submit">출발</button>
+  <button type="button" class="ghost" id="mode" title="철자와 실제 소리 바꾸기">소리</button>
+  <button type="button" class="ghost" id="say" title="소리 내 읽기">▶</button>
+</form>
+<div id="samples"></div>
+</div>
+
+<script>
+// ---------- 1. words: function vs content ----------
+const FUNC = new Set(`a an the this that these those
+i me my mine you your yours he him his she her hers it its we us our ours they them their theirs
+am is are was were be been being do does did have has had will would shall should can could may might must
+to of in on at by for with from up as into onto over under about than then so and or but nor if
+not 's 're 've 'd 'll n't there some any`.split(/\s+/));
+// negatives and question words carry stress even though they look small
+const STRONG = new Set(["no","not","never","can't","don't","won't","isn't","aren't","didn't","doesn't","what","where","when","why","who","how"]);
+const isFunc = w => { const k = w.toLowerCase().replace(/[^a-z']/g,""); return FUNC.has(k) && !STRONG.has(k); };
+
+// ---------- 2. cars: each stressed (content) word opens a new car ----------
+// Abercrombie foot: stressed word + the unstressed words that follow it.
+// Unstressed words before the first stress (anacrusis) ride in the first car.
+function toCars(sentence){
+  const words = sentence.trim().split(/\s+/).map(w=>w.replace(/^["“(]+|[.,!?;:"”)]+$/g,"")).filter(Boolean);
+  const cars = []; let lead = [];
+  for (const w of words){
+    const f = isFunc(w);
+    if (!f){ cars.push({words:[...lead.map(x=>({t:x,f:true})), {t:w,f:false}]}); lead=[]; }
+    else if (!cars.length) lead.push(w);
+    else cars[cars.length-1].words.push({t:w,f:true});
+  }
+  if (lead.length) cars.push({words:lead.map(x=>({t:x,f:true}))});
+  // not every content word is equal: the last one carries the sentence stress (nucleus),
+  // the first one is a strong onset, the ones in between are lighter beats
+  const ci = cars.map((c,i)=>c.words.some(w=>!w.f)?i:-1).filter(i=>i>=0);
+  cars.forEach(c=>c.lvl = "none"); ci.forEach(i=>cars[i].lvl = "mid");
+  if (ci.length){ cars[ci[ci.length-1]].lvl = "nuc"; if (ci.length>1) cars[ci[0]].lvl = "head"; }
+  return cars;
+}
+
+// ---------- 3. fit one car: stretch content, squeeze function ----------
+const meas = document.createElement("canvas").getContext("2d");
+function textW(t, weight, size){ meas.font = `${weight} ${size}px "Inter Tight"`; return meas.measureText(t).width; }
+function fitCar(carEl, car){
+  // Taiko style: content = big, function = small. No letter-spacing tricks.
+  const inner = carEl.clientWidth - 30, H = carEl.clientHeight;
+  const LV = {nuc:1.2, head:1, mid:.74, none:1};
+  let cS = H*0.36*(LV[car.lvl]||1), fS = H*0.17;
+  const gap = () => fS*0.45;
+  const width = () => car.words.reduce((s,w)=>s+textW(w.t, w.f?500:800, w.f?fS:cS),0) + gap()*(car.words.length-1);
+  let k = Math.min(1, inner/width()); cS*=k; fS*=Math.max(k,0.75);            // shrink content first, keep function readable
+  let fx = 1; const w2 = width(); if (w2>inner){ fx = Math.max(.55, 1-(w2-inner)/Math.max(1,car.words.filter(w=>w.f).reduce((s,w)=>s+textW(w.t,500,fS),0))); }
+  carEl.querySelectorAll(".sn").forEach(n=>n.remove());
+  [...carEl.querySelectorAll(".w")].forEach((el,i)=>{
+    const w = car.words[i];
+    el.style.fontSize = (w.f?fS:cS)+"px"; el.style.letterSpacing = "0px";
+    el.style.marginRight = i<car.words.length-1 ? gap()+"px" : "0";
+    el.style.transform = w.f && fx<1 ? `scaleX(${fx})` : "none";
+    el.style.width = w.f ? textW(w.t,500,fS)*fx+"px" : "auto"; el.style.transformOrigin="left bottom";
+  });
+  // small notes over function words (after layout settles)
+  requestAnimationFrame(()=>{ const cr = carEl.getBoundingClientRect();
+    [...carEl.querySelectorAll(".w.f")].forEach(el=>{ const r = el.getBoundingClientRect();
+      const n = document.createElement("i"); n.className="sn"; n.style.left = (r.left - cr.left + r.width/2)+"px"; carEl.appendChild(n); }); });
+}
+
+// ---------- 4. build + animate ----------
+const q = document.getElementById("q");
+let cars = [], audio;
+function tick(){                                        // metronome click on every car
+  try{
+    audio = audio || new (window.AudioContext||window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; g.gain.setValueAtTime(.18, audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime+.08);
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime+.09);
+  }catch(e){}
+}
+// ---------- connected speech: what you actually hear ----------
+const MERGE = {"want to":"wanna","going to":"gonna","got to":"gotta","have to":"hafta","has to":"hasta","kind of":"kinda",
+  "sort of":"sorta","out of":"outta","lot of":"lotta","let me":"lemme","give me":"gimme","don't know":"dunno",
+  "did you":"didja","would you":"wouldja","could you":"couldja","do you":"d'ya","what are":"whatta","got you":"gotcha"};
+const CONTR = {have:"'ve",has:"'s",had:"'d",will:"'ll",would:"'d",am:"'m",are:"'re",is:"'s"};
+const NOT = {do:"don't",does:"doesn't",did:"didn't",is:"isn't",are:"aren't",was:"wasn't",were:"weren't",have:"haven't",has:"hasn't",
+  had:"hadn't",will:"won't",would:"wouldn't",can:"can't",could:"couldn't",should:"shouldn't",must:"mustn't"};
+const WEAK = {the:"thə",a:"ə",an:"ən",to:"tə",of:"ə",and:"'n",or:"ər",for:"fər",from:"frəm",at:"ət",can:"kən",been:"bin",
+  was:"wəz",were:"wər",them:"'em",him:"'im",her:"'er",his:"'is",you:"ya",your:"yer",some:"s'm",than:"thən",as:"əz",
+  do:"də",does:"dəz",are:"ər",have:"əv",has:"əz",had:"əd",will:"'ll",would:"wəd",could:"kəd",should:"shəd",us:"əs"};
+const PRON = new Set("i you he she it we they there that what who where how here".split(" "));
+const DET = new Set("a an the some any my your his her its our their this that these those".split(" "));
+const low = t => t.toLowerCase();
+function reduceCar(words, nextCarFirst){
+  const out = [];
+  for (let i=0;i<words.length;i++){
+    const w = words[i], k = low(w.t), nx = words[i+1], prev = out[out.length-1];
+    // two-word merges: want to -> wanna
+    if (nx){ const m = MERGE[k+" "+low(nx.t)]; if (m){ out.push({t:m, f:w.f, changed:true, orig:w.t+" "+nx.t}); i++; continue; } }
+    // aux + not -> don't
+    if (k==="not" && prev && NOT[low(prev.orig||prev.t)] && !prev.changed){ prev.t = NOT[low(prev.t)]; prev.changed=true; prev.orig=(prev.orig||prev.t)+" not"; continue; }
+    // pronoun/noun + aux -> I've, cats've   (skip main-verb "have a ...")
+    const after = nx ? low(nx.t) : low(nextCarFirst||"");
+    if (CONTR[k] && prev && !prev.changed && (PRON.has(low(prev.t)) || !prev.f) && !(["have","has","had"].includes(k) && (DET.has(after) || !after))){
+      const gh = ["have","had","would","will"].includes(k);
+      prev.html = `${prev.t}<span class="sfx${gh?" gh":""}">${CONTR[k]}</span>`; prev.orig = prev.t+" "+w.t; prev.t = prev.t+CONTR[k];
+      prev.changed = true; continue;
+    }
+    // weak forms: to -> tə, him -> 'im
+    if (w.f && WEAK[k]){ const r = WEAK[k]; out.push({t:r, f:true, changed:true, orig:w.t, ghost:r.startsWith("'")||r==="ə"}); continue; }
+    out.push({...w});
+  }
+  // linking: a final consonant jumps onto the next vowel  (number of -> numbe rə)
+  for (let i=0;i<out.length-1;i++){
+    const a = out[i], b = out[i+1]; if ((a.html||"").includes("sfx") || a.linkOut) continue;
+    const A = a.t, B = b.t; let ch, from;
+    if (!/^[aeiouə]/i.test(B)) continue;
+    if (/[^aeiou]le$/i.test(A)){ ch = "l"; from = A.slice(0,-2); }
+    else if (A.length>1 && /[bcdfgklmnprstvxz]$/i.test(A)){ ch = A.slice(-1); from = A.slice(0,-1); }
+    else continue;
+    a.html = `${from}<span class="lk out">${ch}</span>`; a.t = from; a.changed = true; a.linkOut = true;
+    b.html = `<span class="lk in">${ch}</span>${b.html||B}`; b.t = ch+B; b.changed = true;
+  }
+  return out;
+}
+let MODE = "sound";
+function renderCar(carEl, car, toks, pop){
+  carEl.querySelector(".slot").innerHTML = toks.map(w=>
+    `<span class="w ${w.f?"f":"c"}${w.ghost?" ghost":""}${pop&&w.changed?" pop":""}"><span class="in">${w.html||w.t}</span></span>`).join("");
+  fitCar(carEl, {words:toks, lvl:car.lvl});
+  carEl.classList.remove("linked");
+  if (!pop){ carEl.classList.add("linked"); return; }
+  carEl.querySelectorAll(".w.pop").forEach((el,j)=>setTimeout(()=>sparks(el), 40));
+  setTimeout(()=>carEl.classList.add("linked"), 520);   // then consonants hop over to the next vowel
+}
+function sparks(el){
+  const r = el.getBoundingClientRect(), cx = r.left + r.width/2, cy = r.top + r.height/2;
+  for (let n=0;n<9;n++){
+    const p = document.createElement("div"); p.className = "spark"+(n%3?"":" o");
+    p.style.left = cx+"px"; p.style.top = cy+"px"; document.body.appendChild(p);
+    const a = Math.PI*2*n/9 + Math.random()*.4, d = 34 + Math.random()*26;
+    requestAnimationFrame(()=>{ p.style.transform = `translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px) scale(.3)`; p.style.opacity = 0; });
+    setTimeout(()=>p.remove(), 600);
+  }
+  const b = document.createElement("div"); b.className="boom"; b.textContent="뿅"; b.style.left=(cx+8)+"px"; b.style.top=(r.top-18)+"px";
+  document.body.appendChild(b);
+  requestAnimationFrame(()=>{ b.style.transform="translateY(-22px) rotate(-10deg)"; b.style.opacity=0; });
+  setTimeout(()=>b.remove(), 700);
+}
+let ELS = [], GEN = 0;
+function setMode(m, pop=true){
+  MODE = m; document.getElementById("mode").textContent = m==="sound" ? "철자" : "소리";
+  const g = GEN; cars.forEach((c,i)=>setTimeout(()=>{ if (g===GEN) renderCar(ELS[i], c, m==="sound"?c.sound:c.words, pop); }, i*140));
+}
+
+const BEAT = 700, WIN_P = 90, WIN_G = 180, WIN_MAX = 260, LEAD = 4;
+let game = null;
+function laneH(){ return innerWidth<=640 ? "34vw" : "min(14vw,160px)"; }
+function build(sentence){
+  stopGame(); document.getElementById("result").style.display="none";
+  if (document.activeElement) document.activeElement.blur();
+  const g = ++GEN, later = (fn,ms)=>setTimeout(()=>{ if (g===GEN) fn(); }, ms);
+  cars = toCars(sentence);
+  cars.forEach((c,i)=>{ c.sound = reduceCar(c.words, cars[i+1]?.words[0]?.t); });
+  // sentence stays on top as a reference
+  const line = document.getElementById("line");
+  line.innerHTML = cars.map(c=>c.words.map(w=>`<span class="lw in ${w.f?"f":""}">${w.t}</span>`).join(" ")).join(" ");
+  // one long train, already loaded, rolling in from the right
+  const lane = document.getElementById("lane"); lane.style.setProperty("--carH", laneH());
+  lane.innerHTML = '<div class="engine"><i></i></div>';
+  ELS = cars.map((c,i)=>{
+    const el = document.createElement("div"); el.className = "car lv-"+c.lvl;
+    el.innerHTML = `<span class="n">${i+1}</span>${c.lvl!=="none"?'<i class="don"></i>':""}<div class="slot">${c.words.map(w=>`<span class="w ${w.f?"f":"c"}"><span class="in">${w.t}</span></span>`).join("")}</div>`;
+    lane.appendChild(el); return el;
+  });
+  lane.style.display="flex"; document.getElementById("laneRail").style.display="block";
+  document.getElementById("laneRail").style.setProperty("--carH", laneH());
+  lane.style.transform = `translateX(${innerWidth+50}px)`;
+  requestAnimationFrame(()=>{ cars.forEach((c,i)=>fitCar(ELS[i], c)); requestAnimationFrame(()=>startGame(later)); });
+}
+function drum(big){
+  try{ audio = audio || new (window.AudioContext||window.webkitAudioContext)();
+    const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.setValueAtTime(big?150:190, t); o.frequency.exponentialRampToValueAtTime(big?45:70, t+.18);
+    g.gain.setValueAtTime(big?.7:.45, t); g.gain.exponentialRampToValueAtTime(.001, t+.22);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t+.25); }catch(e){}
+}
+function showJudge(txt, x, y, color){
+  const d = document.createElement("div"); d.className="judgeTxt"; d.textContent=txt; d.style.color=color||"var(--ink)";
+  d.style.left = x+"px"; d.style.top = (y-80)+"px"; document.body.appendChild(d);
+  requestAnimationFrame(()=>{ d.style.transform="translate(-50%,-30px)"; d.style.opacity=0; }); setTimeout(()=>d.remove(),550);
+}
+function startGame(later){
+  later = later || ((fn,ms)=>setTimeout(fn,ms));
+  document.getElementById("result").style.display="none";
+  const lane = document.getElementById("lane"), judge = document.getElementById("judge");
+  lane.style.transform = "translateX(0px)";
+  const first = ELS.find(e=>e.querySelector(".don")); if (!first) return;
+  const firstIdx = ELS.indexOf(first), d0 = first.querySelector(".don").getBoundingClientRect();
+  const jx = innerWidth*(innerWidth<=640?0.2:0.22), jy = d0.top + d0.height/2;
+  Object.assign(judge.style,{display:"block",left:jx+"px",top:jy+"px"});
+  judge.style.setProperty("--carH", laneH());
+  const step = ELS[0].offsetWidth + 18, v = step/BEAT;
+  const donOff = d0.left + d0.width/2;
+  const x0 = jx - donOff + LEAD*step;
+  const notes = ELS.map((e,i)=>({el:e, t:(LEAD+i-firstIdx)*BEAT, big:cars[i].lvl!=="mid", done:!e.querySelector(".don")}));
+  ELS.forEach(e=>{ e.classList.remove("hit","hitok"); const dn = e.querySelector(".don"); if (dn) dn.style.visibility="visible"; });
+  game = {t0:performance.now(), x0, v, notes, jx, jy, combo:0, max:0, score:0, p:0, g:0, m:0, raf:0, lastCount:-1};
+  const hud = document.getElementById("hud"); hud.style.display="block";
+  document.getElementById("hudSub").textContent = innerWidth<=640 ? "빨간 음표가 원에 닿을 때 화면 탭" : "빨간 음표가 원에 닿을 때 스페이스";
+  // 뿅 during the count-in: spelling -> sound, then linking
+  if (MODE==="sound") later(()=>setMode("sound"), BEAT*1.2);
+  const loop = now=>{
+    if (!game) return;
+    const t = now - game.t0;
+    lane.style.transform = `translateX(${game.x0 - game.v*t}px)`;
+    const c = Math.floor(t/BEAT);
+    if (c < LEAD && c !== game.lastCount){ game.lastCount = c; tick(); document.getElementById("hudBig").textContent = ["3","2","1","GO!"][c]; }
+    if (c >= LEAD && game.lastCount < LEAD){ game.lastCount = LEAD; document.getElementById("hudBig").textContent = ""; }
+    for (const n of game.notes) if (!n.done && t > n.t + WIN_MAX){ n.done = true; game.m++; game.combo = 0; showJudge("놓침", game.jx, game.jy, "#6b2b10"); updHud(); }
+    if (game.notes.every(n=>n.done) && t > game.notes[game.notes.length-1].t + BEAT*2) return endGame();
+    game.raf = requestAnimationFrame(loop);
+  };
+  game.raf = requestAnimationFrame(loop);
+}
+function updHud(){ if (game) document.getElementById("hudBig").textContent = game.combo>1 ? game.combo+" COMBO" : ""; }
+function hit(){
+  if (!game) return;
+  const t = performance.now() - game.t0; let best = null;
+  for (const n of game.notes) if (!n.done && Math.abs(t-n.t) <= WIN_MAX && (!best || Math.abs(t-n.t) < Math.abs(t-best.t))) best = n;
+  drum(best ? best.big : false); const j = document.getElementById("judge"); j.classList.add("flash"); setTimeout(()=>j.classList.remove("flash"),90);
+  if (!best) return;
+  const d = Math.abs(t - best.t); best.done = true;
+  if (d <= WIN_P){ game.p++; game.combo++; game.score += 100; showJudge("딱!", game.jx, game.jy, "var(--paper)"); }
+  else if (d <= WIN_G){ game.g++; game.combo++; game.score += 50; showJudge("좋아", game.jx, game.jy); }
+  else { game.m++; game.combo = 0; showJudge(t < best.t ? "빨라" : "늦어", game.jx, game.jy, "#6b2b10"); }
+  game.max = Math.max(game.max, game.combo);
+  best.el.classList.add("hitok"); best.el.querySelector(".don").style.visibility = "hidden"; sparks(best.el.querySelector(".slot"));
+  updHud();
+}
+function endGame(){
+  const g = game; stopGame();
+  const n = g.notes.filter(x=>x.el.querySelector(".don")).length, acc = Math.round((g.p + g.g*0.5)/Math.max(n,1)*100);
+  document.getElementById("resScore").textContent = acc + "%";
+  document.getElementById("resText").innerHTML = `딱 ${g.p}&nbsp;&nbsp;좋아 ${g.g}&nbsp;&nbsp;놓침 ${g.m}<br>최대 콤보 ${g.max}`;
+  document.getElementById("result").style.display = "flex";
+}
+function stopGame(){
+  if (game){ cancelAnimationFrame(game.raf); game = null; }
+  document.getElementById("hud").style.display="none"; document.getElementById("judge").style.display="none";
+}
+function playBeat(){}   // kept for the ▶ button hook
+document.getElementById("again").onclick = ()=>build(q.value);
+document.getElementById("close").onclick = ()=>{ document.getElementById("result").style.display="none"; };
+addEventListener("keydown", e=>{ if (document.activeElement===q) return;
+  if (e.code==="Space"||e.code==="KeyJ"||e.code==="KeyF"){ e.preventDefault(); if (game) hit(); } });
+document.getElementById("stage").addEventListener("pointerdown", ()=>{ if (game) hit(); });
+
+document.getElementById("f").addEventListener("submit", e=>{ e.preventDefault(); if(q.value.trim()) build(q.value); });
+document.getElementById("mode").addEventListener("click", ()=>setMode(MODE==="sound"?"spell":"sound"));
+document.getElementById("say").addEventListener("click", ()=>{
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(q.value); u.lang="en-US"; u.rate=.9; u.onstart=()=>playBeat(); speechSynthesis.speak(u);
+});
+const SAMPLES = ["I want to know the number of people in the room.","I have been waiting for you.","What do you want to do?","I am going to tell him.","Cats chase mice.","The cats have been chasing the mice.","What do you want to do after the class?","She bought a lot of books at the store."];
+document.getElementById("samples").innerHTML = SAMPLES.map(s=>`<span>${s}</span>`).join("");
+document.querySelectorAll("#samples span").forEach(s=>s.onclick=()=>{ q.value=s.textContent; build(s.textContent); });
+addEventListener("resize", ()=>{ if(!game && q.value.trim() && document.getElementById("result").style.display!=="flex") build(q.value); });
+document.fonts.ready.then(()=>build(q.value));
+</script>
+</body>
+</html>
